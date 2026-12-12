@@ -1149,6 +1149,32 @@ class TerminalContainerView: NSView {
     /// is not blank when it first appears. The real size replaces this in `layout()`.
     static let defaultTerminalFrame = NSRect(x: 0, y: 0, width: 800, height: 300)
 
+    /// Visual padding between the terminal grid and the pane border.
+    ///
+    /// SwiftTerm derives cols/rows from the view frame and paints the grid
+    /// edge-to-edge, so a pane-sized view leaves the first and last glyph
+    /// columns and the bottom prompt row sitting on the border, which reads as
+    /// clipped text. Insetting the terminal view's frame is what creates the
+    /// padding; the container paints the terminal's own background behind it,
+    /// so the inset looks like terminal breathing room rather than a frame.
+    static let contentPadding = NSEdgeInsets(top: 4, left: 10, bottom: 4, right: 10)
+
+    /// The SwiftTerm view frame for a given container bounds.
+    ///
+    /// Kept as a pure helper so the padding geometry is unit-testable without
+    /// a window. Degenerate bounds clamp to a zero-sized frame instead of
+    /// producing negative sizes (SwiftTerm would otherwise compute cols/rows
+    /// from a negative width).
+    static func terminalContentFrame(in containerBounds: NSRect) -> NSRect {
+        let padding = contentPadding
+        return NSRect(
+            x: containerBounds.minX + padding.left,
+            y: containerBounds.minY + padding.top,
+            width: max(0, containerBounds.width - padding.left - padding.right),
+            height: max(0, containerBounds.height - padding.top - padding.bottom)
+        )
+    }
+
     /// Changes only when the actual AppKit presentation host changes. Every
     /// active PineTerminalView binds to this token, covering direct terminal
     /// moves, whole-container reparenting, and ancestor detach/reattach while
@@ -1266,12 +1292,14 @@ class TerminalContainerView: NSView {
             currentTabID = tab.id
             currentTab = tab
             tab.presentationOwner = self
-            let effectiveBounds = bounds.size.width > 0 && bounds.size.height > 0
-                ? bounds : Self.defaultTerminalFrame
-            tab.terminalView.frame = effectiveBounds
+            let hasRealBounds = bounds.size.width > 0 && bounds.size.height > 0
+            let effectiveBounds = hasRealBounds ? bounds : Self.defaultTerminalFrame
+            tab.terminalView.frame = Self.terminalContentFrame(in: effectiveBounds)
             addSubview(tab.terminalView)
 
-            // Place click interceptor on top of the terminal view
+            // Place click interceptor on top of the terminal view. It covers the
+            // whole container (padding included) so wheel handling is unchanged
+            // by the content inset.
             scrollInterceptor.frame = effectiveBounds
             scrollInterceptor.terminalView = tab.terminalView
             scrollInterceptor.workingDirectory = tab.workingDirectoryURL
@@ -1845,8 +1873,9 @@ class TerminalContainerView: NSView {
             // redraw afterwards; SwiftTerm only emits SIGWINCH when cols/rows
             // change, so a layout pass that shifts pixels by less than one
             // cell would otherwise leave a TUI app's alternate screen blank.
-            let frameChanged = tab.terminalView.frame.size != bounds.size
-            tab.terminalView.frame = bounds
+            let contentFrame = Self.terminalContentFrame(in: bounds)
+            let frameChanged = tab.terminalView.frame.size != contentFrame.size
+            tab.terminalView.frame = contentFrame
             tab.terminalView.needsLayout = true
             scrollInterceptor.frame = bounds
             tab.startIfNeeded()

@@ -10,6 +10,9 @@ import SwiftUI
 struct QuickTerminalContentView: View {
     let paneState: TerminalPaneState
 
+    /// Drives the padding band color when the system appearance changes.
+    @Environment(\.colorScheme) private var colorScheme
+
     var body: some View {
         VStack(spacing: 0) {
             if let tab = paneState.activeTab {
@@ -35,7 +38,13 @@ struct QuickTerminalContentView: View {
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .background(Color(nsColor: .textBackgroundColor))
+        .background(
+            Color(
+                nsColor: TerminalThemeSettings.shared
+                    .currentScheme(isDarkAppearance: colorScheme == .dark)
+                    .backgroundColor()
+            )
+        )
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(AccessibilityID.quickTerminalContent)
     }

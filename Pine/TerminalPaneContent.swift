@@ -15,6 +15,7 @@ struct TerminalPaneContent: View {
     @Environment(PaneManager.self) private var paneManager
     @Environment(WorkspaceManager.self) private var workspace
     @Environment(ProjectManager.self) private var projectManager
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         VStack(spacing: 0) {
@@ -32,7 +33,11 @@ struct TerminalPaneContent: View {
                 }
             )
         }
-        .background(Color(nsColor: .textBackgroundColor))
+        // Matches the terminal's own background so the padding band around
+        // the inset terminal view reads as part of the terminal surface.
+        .background(Color(nsColor: TerminalThemeSettings.shared.currentScheme(
+            isDarkAppearance: colorScheme == .dark
+        ).backgroundColor()))
         .onAppear {
             terminalState.startTabs(workingDirectory: workspace.rootURL)
         }

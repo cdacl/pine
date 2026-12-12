@@ -25,10 +25,81 @@ import AppKit
 
 /// Подкласс NSTextView, который сдвигает текстовый контейнер вправо,
 /// освобождая место для гуттера с номерами строк.
-/// textContainerOrigin смещает текст только слева, не затрагивая правый край.
+///
+/// `textContainerOrigin` shifts the text right but does **not** shrink the
+/// wrapping width, so the container width has to be reduced by the gutter
+/// explicitly (`configureWordWrap(_:)`). Without that compensation every
+/// wrapped line runs `gutterInset` points past the right edge of the visible
+/// area and gets clipped by the enclosing clip view.
 final class GutterTextView: NSTextView {
     /// Ширина гуттера — задаётся извне.
-    var gutterInset: CGFloat = 44
+    var gutterInset: CGFloat = 44 {
+        didSet {
+            guard gutterInset != oldValue else { return }
+            if isWordWrapping { applyTextContainerWidth() }
+            needsDisplay = true
+        }
+    }
+
+    /// Space kept free on the right of the last glyph so wrapped text does not
+    /// end flush with the pane border.
+    static let trailingTextPadding: CGFloat = 4
+
+    /// Whether lines currently wrap at the text view's width. Managed through
+    /// `configureWordWrap(_:)`; while it is `false` the container width is left
+    /// to AppKit (horizontal scrolling editors keep the default behaviour).
+    private(set) var isWordWrapping = false
+
+    /// Turns word wrap on or off and keeps the text container width in sync.
+    ///
+    /// With wrap on, the container tracks `bounds.width - gutterInset -
+    /// trailingTextPadding`, so the last glyph of a wrapped line lands
+    /// `lineFragmentPadding + trailingTextPadding` points inside the right edge
+    /// instead of `gutterInset` points beyond it.
+    func configureWordWrap(_ enabled: Bool) {
+        guard textContainer != nil else { return }
+        isWordWrapping = enabled
+        applyTextContainerWidth()
+    }
+
+    /// Recomputes the container width for the current wrap mode.
+    private func applyTextContainerWidth() {
+        guard let textContainer else { return }
+        textContainer.widthTracksTextView = false
+        let targetWidth = isWordWrapping
+            ? wrappedTextWidth
+            : CGFloat.greatestFiniteMagnitude
+        guard abs(textContainer.containerSize.width - targetWidth) > 0.5 else { return }
+        textContainer.containerSize = NSSize(
+            width: targetWidth,
+            height: CGFloat.greatestFiniteMagnitude
+        )
+        needsLayout = true
+    }
+
+    /// Width available for wrapped text after reserving the line-number gutter.
+    ///
+    /// A view that is narrower than the gutter plus padding (the first layout
+    /// pass, before the container hands out a frame, or a pathologically narrow
+    /// pane) reports zero, which `NSTextContainer` treats as "do not wrap".
+    /// Clamping such a width to a single positive point instead would make the
+    /// first `ensureLayout` lay the whole document out one glyph per line: for
+    /// a large file that is a multi-hundred-millisecond main-thread stall and a
+    /// line-fragment array proportional to the document. Zero keeps the first
+    /// pass cheap, and `setFrameSize(_:)` applies the real width before any
+    /// wrapped frame is displayed.
+    private var wrappedTextWidth: CGFloat {
+        let available = bounds.width - gutterInset - Self.trailingTextPadding
+        return available > 1 ? available : 0
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        let widthChanged = abs(newSize.width - frame.width) > 0.5
+        super.setFrameSize(newSize)
+        if isWordWrapping && widthChanged {
+            applyTextContainerWidth()
+        }
+    }
 
     /// Indentation style for indent guide rendering.
     var indentStyle: IndentationStyle = .spaces(4)

@@ -750,11 +750,15 @@ struct TerminalTabTests {
         #expect(interceptor?.frame == container.bounds)
     }
 
-    @Test @MainActor func showTabSetsTerminalViewFrameToContainerBounds() {
+    @Test @MainActor func showTabInsetsTerminalViewFromContainerBounds() {
         let container = TerminalContainerView(frame: NSRect(x: 0, y: 0, width: 800, height: 300))
         let tab = TerminalTab(name: "test")
         container.showTab(tab)
-        #expect(tab.terminalView.frame == container.bounds)
+        // The terminal view is inset by the pane's content padding, so text
+        // does not sit on the pane border (see TerminalContentPaddingTests).
+        let expected = TerminalContainerView.terminalContentFrame(in: container.bounds)
+        #expect(tab.terminalView.frame == expected)
+        #expect(tab.terminalView.frame != container.bounds)
     }
 
     @Test @MainActor func containerViewSubviewOrderIsTerminalThenInterceptor() {
@@ -1134,8 +1138,10 @@ struct TerminalTabTests {
         let tab = TerminalTab(name: "test")
         container.showTab(tab)
 
-        // Terminal view should get the default fallback frame, not zero
-        let fallback = TerminalContainerView.defaultTerminalFrame
+        // Terminal view should get the padded default fallback frame, not zero
+        let fallback = TerminalContainerView.terminalContentFrame(
+            in: TerminalContainerView.defaultTerminalFrame
+        )
         #expect(tab.terminalView.frame.size.width == fallback.size.width)
         #expect(tab.terminalView.frame.size.height == fallback.size.height)
     }
@@ -1145,8 +1151,9 @@ struct TerminalTabTests {
         let tab = TerminalTab(name: "test")
         container.showTab(tab)
 
-        #expect(tab.terminalView.frame.size.width == 1024)
-        #expect(tab.terminalView.frame.size.height == 768)
+        let padding = TerminalContainerView.contentPadding
+        #expect(tab.terminalView.frame.size.width == 1024 - padding.left - padding.right)
+        #expect(tab.terminalView.frame.size.height == 768 - padding.top - padding.bottom)
     }
 
     @Test @MainActor func layoutZeroBoundsDoesNotStart() throws {
@@ -1196,8 +1203,9 @@ struct TerminalTabTests {
         container.frame = NSRect(x: 0, y: 0, width: 1200, height: 600)
         container.layout()
 
-        #expect(tab.terminalView.frame.size.width == 1200)
-        #expect(tab.terminalView.frame.size.height == 600)
+        let expected = TerminalContainerView.terminalContentFrame(in: container.bounds)
+        #expect(tab.terminalView.frame.size.width == expected.size.width)
+        #expect(tab.terminalView.frame.size.height == expected.size.height)
     }
 
     @Test @MainActor func processStartsWithFallbackFrameAfterShowTabOnZeroContainer() throws {
@@ -1212,8 +1220,10 @@ struct TerminalTabTests {
         container.terminalPaneState = state
         container.showTab(tab)
 
-        // showTab should have used the fallback frame
-        let fallback = TerminalContainerView.defaultTerminalFrame
+        // showTab should have used the padded fallback frame
+        let fallback = TerminalContainerView.terminalContentFrame(
+            in: TerminalContainerView.defaultTerminalFrame
+        )
         #expect(tab.terminalView.frame.size.width == fallback.size.width)
         #expect(tab.terminalView.frame.size.height == fallback.size.height)
 
@@ -1224,10 +1234,11 @@ struct TerminalTabTests {
         container.frame = NSRect(x: 0, y: 0, width: 1024, height: 768)
         container.layout()
 
-        // Now the process should have started with the real frame
+        // Now the process should have started with the real, padded frame
         #expect(tab.isProcessRunning)
-        #expect(tab.terminalView.frame.size.width == 1024)
-        #expect(tab.terminalView.frame.size.height == 768)
+        let expected = TerminalContainerView.terminalContentFrame(in: container.bounds)
+        #expect(tab.terminalView.frame.size.width == expected.size.width)
+        #expect(tab.terminalView.frame.size.height == expected.size.height)
     }
 
     // MARK: - Blank second-tab fix (issue #918)

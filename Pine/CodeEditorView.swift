@@ -122,12 +122,15 @@ struct CodeEditorView: NSViewRepresentable {
             width: scrollView.contentSize.width,
             height: CGFloat.greatestFiniteMagnitude
         ))
-        textContainer.widthTracksTextView = isWordWrapEnabled
+        // Wrap width is owned by GutterTextView (see configureWordWrap) so the
+        // gutter inset is subtracted from the wrapping width as well.
+        textContainer.widthTracksTextView = false
         textContainer.lineFragmentPadding = 5
         layoutManager.addTextContainer(textContainer)
 
         let textView = GutterTextView(frame: scrollView.bounds, textContainer: textContainer)
         textView.gutterInset = gutterWidth + 4
+        textView.configureWordWrap(isWordWrapEnabled)
 
         textView.setAccessibilityIdentifier(AccessibilityID.codeEditor)
         textView.isEditable = true
@@ -316,11 +319,8 @@ struct CodeEditorView: NSViewRepresentable {
 
         // Word wrap toggle — update text container and scroll view
         if let sv = context.coordinator.scrollView,
-           let gutterView = sv.documentView as? GutterTextView,
-           let tc = gutterView.textContainer {
-            let wrapChanged = tc.widthTracksTextView != isWordWrapEnabled
-            if wrapChanged {
-                tc.widthTracksTextView = isWordWrapEnabled
+           let gutterView = sv.documentView as? GutterTextView {
+            if gutterView.isWordWrapping != isWordWrapEnabled {
                 gutterView.isHorizontallyResizable = !isWordWrapEnabled
                 gutterView.autoresizingMask = isWordWrapEnabled ? [.width] : []
                 sv.hasHorizontalScroller = !isWordWrapEnabled
@@ -328,15 +328,19 @@ struct CodeEditorView: NSViewRepresentable {
                 if isWordWrapEnabled {
                     // Reset width to scroll view content width so wrapping kicks in
                     let contentWidth = sv.contentSize.width
-                    tc.containerSize = NSSize(width: contentWidth, height: CGFloat.greatestFiniteMagnitude)
                     gutterView.frame.size.width = contentWidth
-                } else {
-                    tc.containerSize = NSSize(
-                        width: CGFloat.greatestFiniteMagnitude,
-                        height: CGFloat.greatestFiniteMagnitude
-                    )
+                    // Dropping horizontal scrolling must not leave the clip view
+                    // parked at an x offset the narrowed document cannot reach.
+                    let clipOrigin = sv.contentView.bounds.origin
+                    if clipOrigin.x != 0 {
+                        sv.contentView.scroll(to: NSPoint(x: 0, y: clipOrigin.y))
+                        sv.reflectScrolledClipView(sv.contentView)
+                    }
                 }
 
+                // Recompute the container width after the frame settles; wrap
+                // width also has to leave room for the line-number gutter.
+                gutterView.configureWordWrap(isWordWrapEnabled)
                 gutterView.needsLayout = true
                 gutterView.needsDisplay = true
                 // Recalculate line numbers after wrap change
